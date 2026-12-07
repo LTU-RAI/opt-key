@@ -134,6 +134,7 @@ class InLiER_Handler(DescriptorHandler):
         best = max(verified, key=scores.get)
         return float(scores[best]), int(best)
 
-    ## Calculate the similarity between two descriptors.
-    def calculate_similarity(self, query_descr:np.ndarray, map_descr:np.ndarray) -> float:
-        return self.find_best_candidate(query_descr, np.asarray(map_descr)[None, :])[0]
+    ## Calculate the MINT similarity between descriptors, row by row (MSA's redundancy term passes (n-1, D) arrays).
+    def calculate_similarity(self, query_descr:np.ndarray, map_descr:np.ndarray):
+        scores = InLiER_Matcher._mint_l1_intersection(np.atleast_2d(query_descr), np.atleast_2d(map_descr), self.eps)
+        return scores if np.ndim(query_descr) > 1 else float(scores[0])

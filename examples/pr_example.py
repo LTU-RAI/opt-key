@@ -170,7 +170,7 @@ def load_dataset_files(dataset_handler) -> Tuple[np.ndarray, str, List[str]]:
         return poses_aligned, scan_dir, aligned_scan_files
     raise ValueError(f'Dataset {DATASET_NAME} not supported')
 
-def build_sampler_context(method_label: str) -> Dict[str, Any]:
+def build_sampler_context(method_label: str, desc_handler: Any = None) -> Dict[str, Any]:
     """Create sampler instance and bookkeeping containers for a method label."""
     sampling_method = method_label
     sampler = None
@@ -186,7 +186,10 @@ def build_sampler_context(method_label: str) -> Dict[str, Any]:
                                      theta_min=3.0, theta_mid=5.0,
                                      theta_max=10.0, queue_size=10)
     elif method_label == 'optimized':
-        sampler = RMIP_Online(n_neighbours=2, alpha=ALPHA, beta=BETA, window_size=WINDOW_SIZE, verbose=False)
+        ## InLiER: MSA scores redundancy with MINT, the similarity its descriptor is matched by
+        similarity = desc_handler.calculate_similarity if DESCRIPTOR_METHOD == 'inlier' else None
+        sampler = RMIP_Online(n_neighbours=2, alpha=ALPHA, beta=BETA, window_size=WINDOW_SIZE, verbose=False,
+                              similarity=similarity)
     else:
         raise ValueError(f'Sampling method "{method_label}" not supported. Options: entropy, spaciousness, fixed_X, optimized')
 
@@ -220,7 +223,7 @@ def run_sampling_methods(methods: List[str], live: bool = False) -> List[Dict[st
     poses, scan_dir, scan_files = load_dataset_files(dataset_handler)
     os.makedirs(PATH_TO_SAVE, exist_ok=True)
 
-    contexts = [build_sampler_context(m) for m in methods]
+    contexts = [build_sampler_context(m, desc_handler) for m in methods]
     total_frames = min(len(poses), len(scan_files))
 
     live_ctx = None
