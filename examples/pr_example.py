@@ -5,16 +5,13 @@ from tqdm import tqdm
 from typing import Any, Dict, List, Tuple
 import matplotlib.pyplot as plt
 sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
-from scripts.Entropy import EntropyOnline
-from scripts.Spaciousness import SpaciousnessOnline
-from scripts.FixedDistance import FixedDistanceOnline
-from scripts.RMIP import RMIP_Online
+from optkey import RMIP_Online, Keyframes
+from optkey.baselines import EntropyOnline, FixedDistanceOnline, SpaciousnessOnline
 from optkey_utils.OT_Handler import OT_Handler
 from optkey_utils.SC_Handler import SC_Handler
 from optkey_utils.KITTI_Handler import KITTI_Handler
 from optkey_utils.MulRan_Handler import MulRan_Handler
 from optkey_utils.NewerCollege_Handler import NewerCollege_Handler
-from optkey_utils.Keyframe import Keyframes
 from optkey_utils.ApolloSouthBay_Handler import ApolloSouthBay_Handler
 from optkey_utils.descriptors.OverlapTransformer.modules.overlap_transformer import *
 from optkey_utils.descriptors.OverlapTransformer.tools.overlap_utils.overlap_utils import *

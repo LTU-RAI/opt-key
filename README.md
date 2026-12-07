@@ -4,7 +4,7 @@
 ## for Informed Keyframe Sampling in Large-Scale SLAM
 
 [![arXiv](https://img.shields.io/badge/Arxiv-2501.01791-b31b1b.svg?logo=arXiv)](https://arxiv.org/abs/2501.01791)
-[![DOI:10.1109/LRA.2025.3623045](https://img.shields.io/badge/IEEE-10.1109/LRA.2025.3636035-00629B.svg)](https://doi.org/10.1109/LRA.2025.3636035)
+[![DOI:10.1109/LRA.2025.3636035](https://img.shields.io/badge/IEEE-10.1109/LRA.2025.3636035-00629B.svg)](https://doi.org/10.1109/LRA.2025.3636035)
   <a href="https://www.youtube.com/watch?v=70CcaRCL-7g"><img src="https://badges.aleen42.com/src/youtube.svg" alt="YouTube" /></a>
 
 ![Python](https://img.shields.io/badge/Python-3670A0?logo=python&logoColor=ffdd54)
@@ -72,7 +72,31 @@ python -m venv opt-key-env
 source opt-key-env/bin/activate  
 ```
 
-There are no additional packages needed.
+Install the `optkey` package (numpy, scipy and tqdm come with it):
+
+```bash
+pip install -e .
+```
+
+The examples also need `pyyaml` and `matplotlib`, plus what your dataset and descriptor handlers import.
+
+### Use as a Library
+
+MSA runs online: give it every candidate, and it returns the ones it accepts as keyframes.
+
+```python
+from optkey import RMIP_Online
+
+msa = RMIP_Online(window_size=10, alpha=1.0, beta=1.0, seed=0)
+for index, (pose, descriptor) in enumerate(stream):   # 4x4 pose, descriptor vector or matrix
+    accepted = msa.update(index, pose, descriptor)     # indices accepted on this call
+```
+
+- `similarity=f` replaces the redundancy term's `1 / (1 + L2)` with `f(q, d)`, row by row on the descriptors (e.g. InLiER's MINT intersection).
+- After each optimisation, `msa.last_scores` holds `(subsets, rmt, ipt, objective)`: the subsets it scored as window positions, and their normalised terms.
+- `seed` seeds the instance's own RNG, so several samplers in one process do not share numpy's global stream.
+
+The baselines from the paper are in `optkey.baselines` (`FixedDistanceOnline`, `EntropyOnline`, `SpaciousnessOnline`).
 
 ### Dataset Setup
 
@@ -199,7 +223,7 @@ If you found this work useful, please cite the following publication:
 @article{stathoulopoulos2025msa,
   author={Stathoulopoulos, Nikolaos and Kanellakis, Christoforos and Nikolakopoulos, George},
   journal={IEEE Robotics and Automation Letters}, 
-  title={A Minimal Subset Approach for Informed Keyframe Sampling in Large-Scale SLAM}, 
+  title={{A Minimal Subset Approach for Informed Keyframe Sampling in Large-Scale SLAM}}, 
   year={2026},
   volume={11},
   number={1},

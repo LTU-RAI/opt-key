@@ -4,3 +4,6 @@
 *.pcd
 *.npy
 *.venv/
+build/
+*.egg-info/
+__pycache__/
