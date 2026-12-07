@@ -3,11 +3,10 @@
         redundancy minimization and information preservation.
 """
 
-import itertools, sys, time, os
+import itertools, time
 import numpy as np
-from typing import List, Tuple
-sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
-from optkey_utils.Keyframe import Keyframe, Keyframes
+from typing import Callable, List, Optional, Tuple
+from optkey.keyframe import Keyframe, Keyframes
 
 class RMIP_Online:
     def __init__(self, window_size:int=10,
@@ -18,7 +17,9 @@ class RMIP_Online:
                        beta:float=1.0,
                        min_mult:float=0.1,
                        max_mult:float=5.0,
-                       verbose:bool=False):
+                       verbose:bool=False,
+                       seed:Optional[int]=0,
+                       similarity:Optional[Callable[[np.ndarray, np.ndarray], np.ndarray]]=None):
         """
             This class is used to handle the sliding window algorithm in an online fashion.
             Args:
@@ -29,8 +30,10 @@ class RMIP_Online:
                 alpha: A float with the weight for the AUC
                 beta: A float with the weight for the memory
                 verbose: A boolean to indicate if the class should print information
-            Returns:
-                A bool if the keyframe should be added
+                seed: Seed of this instance's own RNG (the Jacobian fallback draws from it), so
+                    several instances in one process draw as each would alone
+                similarity: similarity(q, d), row by row on descriptors, in place of
+                    1 / (1 + L2) in the redundancy term (None keeps it)
         """
         self.window_size = window_size
         self.n_neighbours = n_neighbours
@@ -54,6 +57,11 @@ class RMIP_Online:
         self.last_optimized_window_poses: List[np.ndarray] = []  # snapshot of window poses when optimized
         self.last_optimized_selected_pose: np.ndarray = None
         self.optimization_events = 0  # increments each time optimize triggers
+        self.rng = np.random.RandomState(seed)  # same stream as np.random.seed(seed) + np.random.rand
+        self.similarity = similarity
+        # (subsets, rmt, ipt, objective) of the last optimisation: subsets as window positions, both
+        # terms min-max normalised as compared; None when no subset passed the bounds (fallback)
+        self.last_scores = None
 
     ## Calculate the average distance between poses in the window.
     def average_distance(self, poses:np.ndarray) -> float:
@@ -101,6 +109,8 @@ class RMIP_Online:
     
     ## Calculate similarities.
     def calculate_similarity(self, query_descr:np.ndarray, map_descr:np.ndarray) -> np.ndarray:
+        if self.similarity is not None:
+            return self.similarity(query_descr, map_descr)
         ## If query and map descriptors are one dimensional, calculate the similarity
         if query_descr.ndim == 1 and map_descr.ndim == 1:
             return 1 / (1 + np.linalg.norm(query_descr - map_descr))
@@ -150,7 +160,7 @@ class RMIP_Online:
         try:
             J = np.gradient(D, x, axis=1)
         except:
-            dx = np.random.rand(len(x))
+            dx = self.rng.rand(len(x))
             x = x + 1e-4*dx
             J = np.gradient(D, x, axis=1)
         ## Compute the J^T*J to get the covariance matrix C
@@ -211,6 +221,7 @@ class RMIP_Online:
         subsets = [subset for subset in subsets if self.constraints(self.window_keyframes._get_poses(subset))]
         ## If no subsets are found, return the first pose only
         if len(subsets) == 0:
+            self.last_scores = None
             return [0,self.window_size-1]
         ## Initialize the rates
         _rmt = []
@@ -241,7 +252,9 @@ class RMIP_Online:
         else:
             _ipt = np.ones(len(_ipt))
         ## Get the best subset
-        optimal_subset = subsets[np.argmin(self.objective_function(_rmt, _ipt))]
+        objective = self.objective_function(_rmt, _ipt)
+        self.last_scores = (subsets, _rmt, _ipt, objective)
+        optimal_subset = subsets[np.argmin(objective)]
         return optimal_subset
 
     ## Redundancy minimization and Information preservationusing main.
@@ -361,3 +374,12 @@ class RMIP_Online:
         tic = time.time()
         # print(f'RMIP time: {tic - toc}')
         return tic - toc
+
+    def update(self, index:int, pose:np.ndarray, descriptor:np.ndarray, scan:np.ndarray=None) -> List[int]:
+        """
+            Give MSA one candidate (sample_rmip) and return the indices it accepted on this call, in order.
+            The time the call took is kept in self.ms (milliseconds).
+        """
+        n = len(self.keyframes)
+        self.ms = 1e3 * self.sample_rmip(pose, scan, descriptor, index)
+        return [kf.index for kf in self.keyframes.keyframes[n:]]

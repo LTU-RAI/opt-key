@@ -2,7 +2,7 @@
     This file contains the InLiER_Handler class, which is used to handle the InLiER descriptor.
     The compact MINT histogram is the keyframe descriptor (used by the samplers, e.g. MSA), while
     place recognition runs the full InLiER pipeline (MINT -> BEAM -> verify) on the cached tokens.
-    Requires the InLiER package: pip install -e /path/to/InLiER
+    Requires the InLiER package, v1.2 or newer (its public MINT functions): pip install -e /path/to/InLiER
 """
 
 import os, sys
@@ -11,7 +11,7 @@ import numpy as np
 from tqdm import tqdm
 from typing import Tuple, List, Dict
 from optkey_utils.DescriptorHandler import DescriptorHandler
-from inlier import InLiER, InLiER_Matcher, InLiER_Tokens, InLiER_Keypoints
+from inlier import InLiER, InLiER_Tokens, InLiER_Keypoints, mint_l1, mint_vector
 from inlier.config import load, resolve
 from inlier.eval.encode import encode_frame
 from inlier.eval.pipeline import build_matcher, minimal_keypoints, shortlist_one, beam_one, verify_one
@@ -44,9 +44,7 @@ class InLiER_Handler(DescriptorHandler):
 
     ## Get the compact MINT descriptor from tokens.
     def tokens_to_descriptor(self, tokens:InLiER_Tokens) -> np.ndarray:
-        c = self.cfg
-        hist = InLiER_Matcher._tokens_to_hist(tokens.token_id, c.N_a, c.N_h * c.N_r * c.N_s, c.N_h, c.N_r * c.N_s)
-        return hist.sum(axis=0)
+        return mint_vector(tokens.token_id, self.cfg)
 
     ## Get InLiER descriptors.
     def get_descriptors(self, scans:List[np.ndarray],
@@ -110,7 +108,7 @@ class InLiER_Handler(DescriptorHandler):
     ## Find best candidate match.
     def find_best_candidate(self, query_descr:np.ndarray, map_descr:np.ndarray) -> Tuple[float, int]:
         ## MINT L1 intersection between the query and all map descriptors
-        scores = InLiER_Matcher._mint_l1_intersection(np.asarray(query_descr)[None, :], np.asarray(map_descr), self.eps)
+        scores = mint_l1(np.asarray(query_descr)[None, :], np.asarray(map_descr), self.eps)
         return float(np.max(scores)), int(np.argmax(scores))
 
     ## Find best candidate match with the full InLiER pipeline.
@@ -134,6 +132,6 @@ class InLiER_Handler(DescriptorHandler):
         best = max(verified, key=scores.get)
         return float(scores[best]), int(best)
 
-    ## Calculate the similarity between two descriptors.
-    def calculate_similarity(self, query_descr:np.ndarray, map_descr:np.ndarray) -> float:
-        return self.find_best_candidate(query_descr, np.asarray(map_descr)[None, :])[0]
+    ## Calculate the MINT similarity between descriptors, row by row (MSA's redundancy term passes (n-1, D) arrays).
+    def calculate_similarity(self, query_descr:np.ndarray, map_descr:np.ndarray):
+        return mint_l1(query_descr, map_descr, self.eps)
