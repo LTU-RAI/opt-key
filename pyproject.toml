@@ -14,9 +14,6 @@ keywords = ["lidar", "keyframe-sampling", "slam", "robotics"]
 # numpy for MSA itself; scipy (KDTree for n_neighbours, entropy) and tqdm for the baselines.
 dependencies = ["numpy", "scipy", "tqdm"]
 
-[project.optional-dependencies]
-test = ["pytest"]
-
 [project.urls]
 Homepage = "https://github.com/LTU-RAI/opt-key"
 
@@ -24,6 +21,3 @@ Homepage = "https://github.com/LTU-RAI/opt-key"
 # `optkey_utils/` run from a git checkout.
 [tool.setuptools.packages.find]
 include = ["optkey", "optkey.*"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
