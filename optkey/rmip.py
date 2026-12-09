@@ -46,6 +46,7 @@ class RMIP_Online:
         self.verbose = verbose
         self.curr_windows = []
         self.keyframes = Keyframes()
+        self._keyframe_indices = set()  # self.keyframes' indices, for an O(1) membership test
         self.keyframe = Keyframe()
         self.window_keyframes = Keyframes()
         self.index = 0
@@ -79,25 +80,39 @@ class RMIP_Online:
                 return False
         return True
 
+    ## Which gaps between window positions satisfy the constraints: ok[i][j] for i < j.
+    def gap_table(self, num_poses:int) -> List[List[bool]]:
+        """
+            constraints() on every pair of the window's first num_poses positions, each gap computed once
+            (a window has n(n-1)/2 of them; its subsets, about 2^n, share them).  The same expression as
+            constraints(), so the same verdicts.
+        """
+        poses = [self.window_keyframes[i].pose for i in range(num_poses)]
+        ok = [[False] * num_poses for _ in range(num_poses)]
+        for i in range(num_poses):
+            for j in range(i + 1, num_poses):
+                pose_diff = np.linalg.norm(poses[j][0:3, 3] - poses[i][0:3, 3])
+                ok[i][j] = not (pose_diff < self.delta_min or pose_diff > self.delta_max)
+        return ok
+
     ## Generate all of the subsets of the window.
     def generate_subsets(self, method:str) -> List:
         num_poses = self.window_index
         subsets_indexes = []
+        ok = self.gap_table(num_poses)
         if method == 'bounded':
             for r in range(2, num_poses + 1):
                 for subset_indexes in itertools.combinations(range(1, num_poses - 1), r - 2):
                     subset_indexes = [0] + list(subset_indexes) + [num_poses - 1]
-                    subset_poses = [self.window_keyframes[i].pose for i in subset_indexes]
-                    if self.constraints(subset_poses):
+                    if all(ok[a][b] for a, b in zip(subset_indexes, subset_indexes[1:])):
                         subsets_indexes.append(subset_indexes)
         elif method == 'adaptive':
             for r in range(2, num_poses):
                 for subset_indexes in itertools.combinations(range(1, num_poses), r - 1):
                     subset_indexes = [0] + list(subset_indexes)
-                    subset_poses = [self.window_keyframes[i].pose for i in subset_indexes]
-                    if self.constraints(subset_poses):
+                    if all(ok[a][b] for a, b in zip(subset_indexes, subset_indexes[1:])):
                         subsets_indexes.append(subset_indexes)
-        ## If no subsets are found, return the first and last pose
+        ## If no subsets are found, return the first and last pose (not checked: optimize_objective does)
         if len(subsets_indexes) == 0:
             subsets_indexes = [[0, num_poses - 1]]
         return subsets_indexes
@@ -119,8 +134,9 @@ class RMIP_Online:
             return 1 / (1 + np.linalg.norm(query_descr - map_descr, axis=1))
 
     ## Calculate the redundancy minimization term.
-    def redundancy_minimization_term(self, subset:np.array) -> float:
-        subset_desc = self.window_keyframes._get_descriptors(subset)
+    def redundancy_minimization_term(self, subset:np.array, subset_desc:Optional[np.ndarray]=None) -> float:
+        if subset_desc is None:
+            subset_desc = self.window_keyframes._get_descriptors(subset)
         ## Get the similarity between consecutive descriptors
         subset_similarity = np.zeros(len(subset_desc) - 1)
         ## Calculate similarity between consecutive descriptors
@@ -129,7 +145,7 @@ class RMIP_Online:
         return np.sum(subset_similarity)/len(subset_similarity)
     
     ## Compute the Jacobian of the current window.
-    def jacobian(self, curr_window:np.ndarray) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    def jacobian(self, curr_window:np.ndarray, desc:Optional[np.ndarray]=None) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """
             Compute the Jacobian of the current window. 
             J = dD/dx where D is the descriptor and x is the distance between poses.
@@ -138,6 +154,7 @@ class RMIP_Online:
             x is a vector of size m and is the distance between poses.
             Args:
                 curr_window: A numpy array with the current window of poses
+                desc: its descriptors, if the caller has them already
             Returns:
                 J: A numpy array with the Jacobian of the current window
                 C: A numpy array with the covariance matrix
@@ -145,7 +162,7 @@ class RMIP_Online:
                 v: A numpy array with the eigenvectors of the covariance matrix
         """
         ## Get the descriptors
-        D = np.transpose(self.window_keyframes._get_descriptors(curr_window))
+        D = np.transpose(self.window_keyframes._get_descriptors(curr_window) if desc is None else desc)
         ## If the descriptors are LxMxN, flatten them to L*MxN
         if D.ndim > 2:
             D = np.reshape(D.T, (D.T.shape[0], -1)).T
@@ -180,13 +197,14 @@ class RMIP_Online:
         return J, C, lamda, v
 
     ## Calculate the information preservation term.
-    def information_preservation_term(self, subset:np.array) -> float:
-        subset_desc = self.window_keyframes._get_descriptors(subset)
+    def information_preservation_term(self, subset:np.array, desc:Optional[np.ndarray]=None) -> float:
+        desc = self.window_keyframes._get_descriptors(subset) if desc is None else desc
+        subset_desc = desc
         ## If descriptors are NxLxM flatten them to NxL*M
         if subset_desc.ndim > 2:
             subset_desc = np.reshape(subset_desc, (subset_desc.shape[0], -1))
         ## Get the Jacobian, covariance matrix, eigenvalues and eigenvectors
-        J, C, lamda, v = self.jacobian(subset)
+        J, C, lamda, v = self.jacobian(subset, desc)
         ## Set negative eigenvalues to zero
         lamda[lamda < 0] = 0
         ## Add a small value to avoid division by zero
@@ -215,10 +233,11 @@ class RMIP_Online:
         """
             Optimize the objective function for the current window.
         """
-        ## Generate subsets
+        ## Generate subsets: each passed the constraints there, but for the fallback of none passing
         subsets = self.generate_subsets(method=method)
-        ## Check the distances in every subset and remove the ones that do not satisfy the constraints
-        subsets = [subset for subset in subsets if self.constraints(self.window_keyframes._get_poses(subset))]
+        ## The lone [first, last] may be that fallback: it alone is checked (a passing one passes again)
+        if len(subsets) == 1 and not self.constraints(self.window_keyframes._get_poses(subsets[0])):
+            subsets = []
         ## If no subsets are found, return the first pose only
         if len(subsets) == 0:
             self.last_scores = None
@@ -228,11 +247,12 @@ class RMIP_Online:
         _ipt = []
         ## Loop through the subsets and get the rate of feature change
         for subset in subsets:
+            desc = self.window_keyframes._get_descriptors(subset)   # once, for both terms
             ## Get the Redundancy Minimization Term
-            rmt = self.redundancy_minimization_term(subset)
+            rmt = self.redundancy_minimization_term(subset, desc)
             _rmt.append(rmt)
             ## Get the Information Preservation Term
-            ipt = self.information_preservation_term(subset)
+            ipt = self.information_preservation_term(subset, desc)
             _ipt.append(ipt)
             ## Objective score
             # subset_scores.append(self.objective_function(rmt, -ipt))
@@ -281,6 +301,7 @@ class RMIP_Online:
                                     descriptor=descriptor, 
                                     pointcloud=scan)
             self.keyframes._append(self.keyframe)
+            self._keyframe_indices.add(self.keyframe.index)
             self.index += 1
             self.window_keyframes._append(self.keyframe)
             self.window_index += 1
@@ -355,8 +376,9 @@ class RMIP_Online:
                 # print(f'Keyframe to add: {self.window_keyframes}')
                 ## Check if the keyframe is already in the keyframes
                 # print(f'Adding keyframe {self.window_keyframes[i].index} to keyframes')
-                if self.window_keyframes[i].index not in [key.index for key in self.keyframes]:
+                if self.window_keyframes[i].index not in self._keyframe_indices:
                     self.keyframes._append(self.window_keyframes[i])
+                    self._keyframe_indices.add(self.window_keyframes[i].index)
             ## Clear the window keyframes before the last optimized keyframe
             for i in range(optimal_subset[-1]):
                 self.window_keyframes._delete(0)

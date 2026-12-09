@@ -39,6 +39,7 @@ MSA works in the descriptor's feature space rather than in 3-D space, and needs 
 
 ## 📰 Latest News
 
+- **[2026-12-09]** 🏷️ **v1.0.1** — `RMIP_Online` drops redundant work: each window's gaps are measured once and every subset's descriptors gathered once, subsets are no longer checked against the bounds twice, and accepted keyframes are a set. The same choices, about 18 % faster.
 - **[2026-12-07]** 🏷️ **v1.0.0** — MSA is now the installable `optkey` package: an online sampler, [`RMIP_Online`](docs/library.md), and the paper's baselines in `optkey.baselines`. The code as it was before stays under the tag [`ral25`](https://github.com/LTU-RAI/opt-key/tree/ral25).
 - **[2026-10-21]** 🧩 **InLiER support** — the learning-free [InLiER](https://github.com/LTU-RAI/InLiER) as a descriptor: MINT for sampling, the full pipeline for place recognition. See [Descriptors](docs/descriptors.md#inlier).
 - **[2026-01-09]** 🎉 **Code released** — the precision-recall evaluation on four datasets, with the live view above.
@@ -57,7 +58,7 @@ python3 -m venv .venv && . .venv/bin/activate
 pip install -e .
 
 python3 -c "import optkey; print(optkey.__version__)"
-# 1.0.0
+# 1.0.1
 ```
 
 ### As a library
