@@ -50,5 +50,5 @@ Each descriptor has its own setup, in [Descriptors](descriptors.md).
 
 ```bash
 python3 -c "import optkey; print(optkey.__version__)"
-# 1.0.0
+# 1.0.1
 ```
